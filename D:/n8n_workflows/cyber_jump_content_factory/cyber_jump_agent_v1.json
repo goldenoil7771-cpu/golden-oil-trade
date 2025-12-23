@@ -1,0 +1,415 @@
+{
+  "name": "Cyber Jump Content Factory (v1)",
+  "nodes": [
+    {
+      "id": "3c4c1b02-42a9-4a61-9c42-4d6cf6a51f90",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        260,
+        240
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days"
+            }
+          ]
+        },
+        "triggerTimes": [
+          {
+            "hour": 10,
+            "minute": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "0dd53347-bfcf-4fd3-8b5b-3d1ba2341f58",
+      "name": "Google Sheets (Read: To Generate)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        520,
+        240
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "read",
+        "documentId": "={{$env.GSHEET_CONTENT_PLAN_ID || \"REPLACE_WITH_GOOGLE_SHEET_ID\"}}",
+        "sheetName": "Content_Plan",
+        "returnAll": false,
+        "limit": 1,
+        "filtersUI": {
+          "values": [
+            {
+              "key": "Status",
+              "operation": "equals",
+              "value": "To Generate"
+            }
+          ]
+        },
+        "options": {
+          "dataProperty": "data",
+          "includeEmptyCells": false
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "id": "6f0c8c65-7f1d-4a24-9cbb-7cbb6bdb7c1d",
+      "name": "IF (Spots Left <= 0)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        780,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{Number($json.spots_left ?? $json.SpotsLeft ?? $json.spots ?? 0)}}",
+              "operation": "smallerEqual",
+              "value2": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9c7b43c6-7d2f-4d8f-8e33-3a7a8c0dbe0e",
+      "name": "Set (CTA: Waitlist)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        120
+      ],
+      "parameters": {
+        "keepOnlySet": false,
+        "values": {
+          "string": [
+            {
+              "name": "cta_text",
+              "value": "Записывайся в лист ожидания"
+            }
+          ],
+          "boolean": [
+            {
+              "name": "is_waitlist",
+              "value": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2c8bb61d-9b1d-4b1f-9f10-3b9a01d3b7d8",
+      "name": "Set (CTA: Spots Left)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        360
+      ],
+      "parameters": {
+        "keepOnlySet": false,
+        "values": {
+          "string": [
+            {
+              "name": "cta_text",
+              "value": "={{`Осталось ${Number($json.spots_left ?? $json.SpotsLeft ?? $json.spots ?? 0)} мест`}}"
+            }
+          ],
+          "boolean": [
+            {
+              "name": "is_waitlist",
+              "value": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e8c9d7fe-b66a-48f5-9c0e-5f5cbf2876b3",
+      "name": "Merge (CTA)",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        240
+      ],
+      "parameters": {
+        "mode": "passThrough"
+      }
+    },
+    {
+      "id": "b56f9d34-13d5-4b07-8f2f-2f5b9f8e8f01",
+      "name": "AI Agent",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 4,
+      "position": [
+        1520,
+        240
+      ],
+      "parameters": {
+        "resource": "chat",
+        "operation": "complete",
+        "model": "gpt-4o-mini",
+        "messages": [
+          {
+            "role": "system",
+            "content": "<<<SYSTEM_PROMPT_HERE>>>"
+          },
+          {
+            "role": "user",
+            "content": "={{`INPUT_ROW_JSON:\\n${JSON.stringify($json, null, 2)}\\n\\nINSTRUCTIONS:\\n1) Generate a short video script and a visual prompt.\\n2) IMPORTANT: If is_waitlist=true or spots_left<=0 then DO NOT use phrasing like \\\"Осталось X мест\\\". Use \\\"Записывайся в лист ожидания\\\" instead.\\n3) Reply ONLY in JSON with keys: script, visual_prompt, caption (optional).`}}"
+          }
+        ],
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "id": "ddbb1d78-3c50-4a2f-9d2b-6bf7e1b5c0f4",
+      "name": "Code (Parse AI JSON)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        240
+      ],
+      "parameters": {
+        "jsCode": "function pickText(input) {\n  if (!input) return '';\n  // Common OpenAI node shapes in n8n\n  if (typeof input === 'string') return input;\n  if (input.text) return input.text;\n  if (input.message?.content) return input.message.content;\n  if (Array.isArray(input.choices) && input.choices[0]?.message?.content) return input.choices[0].message.content;\n  if (input.data?.choices?.[0]?.message?.content) return input.data.choices[0].message.content;\n  return '';\n}\n\nreturn items.map((item) => {\n  const raw = pickText(item.json);\n  let parsed;\n  try {\n    parsed = JSON.parse(raw);\n  } catch (e) {\n    // Fallback: try to locate JSON object inside text\n    const m = raw.match(/\\{[\\s\\S]*\\}/);\n    parsed = m ? JSON.parse(m[0]) : { script: raw };\n  }\n\n  return {\n    json: {\n      ...item.json,\n      script: parsed.script ?? '',\n      visual_prompt: parsed.visual_prompt ?? parsed.visualPrompt ?? '',\n      caption: parsed.caption ?? ''\n    }\n  };\n});"
+      }
+    },
+    {
+      "id": "0d85f6f0-6b6f-4a85-9a9b-6dd987bbd046",
+      "name": "Google Sheets (Update: Script/Prompt)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2000,
+        240
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "update",
+        "documentId": "={{$env.GSHEET_CONTENT_PLAN_ID || \"REPLACE_WITH_GOOGLE_SHEET_ID\"}}",
+        "sheetName": "Content_Plan",
+        "updateKey": "rowNumber",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "script": "={{$json.script}}",
+            "visual_prompt": "={{$json.visual_prompt}}",
+            "Status": "Generated"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "id": "c5f6dbd3-5f3f-46b2-8b49-6d5c37b8d4cb",
+      "name": "HTTP Request (Blotato)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        2240,
+        240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BLOTATO_API_URL || \"https://api.blotato.example/v1/posts\"}}",
+        "jsonParameters": true,
+        "options": {},
+        "headerParametersJson": "={{JSON.stringify({ Authorization: `Bearer ${$env.BLOTATO_API_KEY || 'REPLACE_WITH_BLOTATO_KEY'}`, 'Content-Type': 'application/json' })}}",
+        "bodyParametersJson": "={{JSON.stringify({\n  title: $json.title ?? $json.Topic ?? $json.topic ?? 'Cyber Jump',\n  caption: $json.caption ?? '',\n  script: $json.script,\n  visual_prompt: $json.visual_prompt,\n  cta_text: $json.cta_text,\n  source_row: {\n    rowNumber: $json.rowNumber,\n    sheet: 'Content_Plan'\n  }\n})}}"
+      }
+    },
+    {
+      "id": "d46f1a41-141d-4a93-9e73-d4b6b2f8d64b",
+      "name": "Google Sheets (Final: Published)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2480,
+        240
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "update",
+        "documentId": "={{$env.GSHEET_CONTENT_PLAN_ID || \"REPLACE_WITH_GOOGLE_SHEET_ID\"}}",
+        "sheetName": "Content_Plan",
+        "updateKey": "rowNumber",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Published",
+            "PublishedAt": "={{$now.toISO()}}",
+            "BlotatoResponse": "={{JSON.stringify($json, null, 2)}}"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets (Read: To Generate)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets (Read: To Generate)": {
+      "main": [
+        [
+          {
+            "node": "IF (Spots Left <= 0)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF (Spots Left <= 0)": {
+      "main": [
+        [
+          {
+            "node": "Set (CTA: Waitlist)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set (CTA: Spots Left)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set (CTA: Waitlist)": {
+      "main": [
+        [
+          {
+            "node": "Merge (CTA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set (CTA: Spots Left)": {
+      "main": [
+        [
+          {
+            "node": "Merge (CTA)",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge (CTA)": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code (Parse AI JSON)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Parse AI JSON)": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets (Update: Script/Prompt)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets (Update: Script/Prompt)": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request (Blotato)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request (Blotato)": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets (Final: Published)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {},
+  "versionId": "1.0"
+}
+
