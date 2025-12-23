@@ -1,0 +1,631 @@
+{
+  "name": "Cyber Jump Content Factory",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "notes": "Запуск каждый день в 10:00"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Content_Plan"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "To Generate"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "google-sheets-read",
+      "name": "Read Content Plan",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Чтение строки из таблицы Content_Plan со статусом 'To Generate'"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-spots-limit",
+              "leftValue": "={{ $json.spots_remaining }}",
+              "rightValue": "0",
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "check-spots-limit",
+      "name": "Check Spots Limit",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "notes": "Проверка: исчерпан ли лимит мест (15 человек)"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "set-waitlist-mode",
+              "name": "trigger_text",
+              "value": "Записывайся в лист ожидания",
+              "type": "string"
+            },
+            {
+              "id": "set-waitlist-flag",
+              "name": "is_waitlist_mode",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "id": "set-waitlist-mode",
+      "name": "Set Waitlist Mode",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        100
+      ],
+      "notes": "Устанавливает режим листа ожидания, если места исчерпаны"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "set-spots-trigger",
+              "name": "trigger_text",
+              "value": "={{ 'Осталось ' + $json.spots_remaining + ' мест' }}",
+              "type": "string"
+            },
+            {
+              "id": "set-normal-flag",
+              "name": "is_waitlist_mode",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "id": "set-normal-mode",
+      "name": "Set Normal Mode",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        -100
+      ],
+      "notes": "Устанавливает обычный режим с указанием оставшихся мест"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "id": "merge-modes",
+      "name": "Merge Modes",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "agent": "conversationalAgent",
+        "promptType": "define",
+        "text": "={{ $json.topic }}\n\nТриггер для использования: {{ $json.trigger_text }}\n\nДополнительный контекст:\n- Тема: {{ $json.topic }}\n- Целевая аудитория: {{ $json.target_audience }}\n- Формат: {{ $json.format }}\n- Тон: {{ $json.tone }}",
+        "options": {
+          "systemMessage": "Ты — AI-копирайтер проекта Cyber Jump. Твоя задача — создавать engaging контент для социальных сетей.\n\n## ТВОЯ РОЛЬ:\nТы создаёшь контент для образовательного проекта Cyber Jump, который помогает людям освоить AI-инструменты и автоматизацию.\n\n## ФОРМАТ ОТВЕТА:\nВсегда возвращай ответ в формате JSON:\n{\n  \"script\": \"Полный текст скрипта для видео или поста\",\n  \"visual_prompt\": \"Детальный промт для генерации визуала\",\n  \"hook\": \"Цепляющий хук для первых 3 секунд\",\n  \"cta\": \"Призыв к действию\",\n  \"hashtags\": [\"список\", \"хештегов\"]\n}\n\n## ПРАВИЛА ГЕНЕРАЦИИ:\n1. Используй разговорный, дружелюбный тон\n2. Начинай с сильного хука, который останавливает скролл\n3. Включай конкретные примеры и цифры\n4. Заканчивай чётким призывом к действию\n5. Используй переданный триггер (про места или лист ожидания) органично в тексте\n6. Visual prompt должен быть на английском языке и содержать детальное описание для AI-генерации изображения\n\n## ТРИГГЕРЫ:\n- Если передан триггер 'Осталось X мест' — используй его для создания срочности\n- Если передан триггер 'Записывайся в лист ожидания' — адаптируй CTA соответственно\n\n## ОГРАНИЧЕНИЯ:\n- Скрипт: максимум 300 слов для короткого видео, 150 слов для поста\n- Не используй кликбейт или ложные обещания\n- Контент должен быть полезным и информативным"
+        }
+      },
+      "id": "ai-agent",
+      "name": "AI Content Generator",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.6,
+      "position": [
+        1100,
+        0
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI account"
+        }
+      },
+      "notes": "AI Agent для генерации контента с системным промтом"
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 2000
+        }
+      },
+      "id": "openai-chat-model",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        200
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json.output;\n\nlet parsed;\ntry {\n  // Пытаемся извлечь JSON из ответа\n  const jsonMatch = response.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    parsed = JSON.parse(jsonMatch[0]);\n  } else {\n    throw new Error('JSON not found in response');\n  }\n} catch (error) {\n  // Fallback если парсинг не удался\n  parsed = {\n    script: response,\n    visual_prompt: 'Modern tech aesthetic, AI and automation theme',\n    hook: '',\n    cta: '',\n    hashtags: ['#AI', '#Automation', '#CyberJump']\n  };\n}\n\n// Добавляем оригинальные данные из предыдущих нод\nconst originalData = $('Read Content Plan').first().json;\n\nreturn {\n  ...originalData,\n  generated_script: parsed.script,\n  generated_visual_prompt: parsed.visual_prompt,\n  generated_hook: parsed.hook,\n  generated_cta: parsed.cta,\n  generated_hashtags: parsed.hashtags,\n  generation_timestamp: new Date().toISOString()\n};"
+      },
+      "id": "parse-ai-response",
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "notes": "Парсинг JSON-ответа от AI агента"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Content_Plan"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "script": "={{ $json.generated_script }}",
+            "visual_prompt": "={{ $json.generated_visual_prompt }}",
+            "hook": "={{ $json.generated_hook }}",
+            "cta": "={{ $json.generated_cta }}",
+            "hashtags": "={{ $json.generated_hashtags.join(', ') }}",
+            "status": "Generated",
+            "generation_date": "={{ $json.generation_timestamp }}"
+          }
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "id": "google-sheets-update",
+      "name": "Update Content Plan",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        1540,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Записывает сгенерированный script и visual_prompt в таблицу"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.blotato.com/v1/posts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content\": {{ JSON.stringify($json.generated_script) }},\n  \"visual_prompt\": {{ JSON.stringify($json.generated_visual_prompt) }},\n  \"hook\": {{ JSON.stringify($json.generated_hook) }},\n  \"cta\": {{ JSON.stringify($json.generated_cta) }},\n  \"hashtags\": {{ JSON.stringify($json.generated_hashtags) }},\n  \"scheduled_time\": \"{{ $now.plus({hours: 2}).toISO() }}\",\n  \"platforms\": [\"instagram\", \"tiktok\"],\n  \"auto_publish\": true,\n  \"metadata\": {\n    \"source\": \"n8n_cyber_jump_factory\",\n    \"row_id\": \"{{ $json.row_id }}\",\n    \"topic\": {{ JSON.stringify($json.topic) }}\n  }\n}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "blotato-api",
+      "name": "Send to Blotato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_BLOTATO_CREDENTIAL_ID",
+          "name": "Blotato API Key"
+        }
+      },
+      "notes": "Отправляет данные в API Blotato для создания видео/поста"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Content_Plan"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "Published",
+            "published_date": "={{ $now.toISODate() }}",
+            "blotato_post_id": "={{ $json.body.post_id }}",
+            "blotato_status": "={{ $json.body.status }}"
+          }
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "id": "google-sheets-final",
+      "name": "Update Status to Published",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        1980,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Меняет статус на 'Published' и записывает дату публикации"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $json.error }}"
+      },
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "notes": "Обработка ошибок workflow"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "Error_Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "error_message": "={{ $json.error.message }}",
+            "node_name": "={{ $json.error.node }}",
+            "workflow_id": "={{ $workflow.id }}",
+            "execution_id": "={{ $execution.id }}"
+          }
+        }
+      },
+      "id": "log-error",
+      "name": "Log Error to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        220,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Логирование ошибок в отдельный лист"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-no-content",
+              "leftValue": "={{ $json.row_number }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "check-content-exists",
+      "name": "Check Content Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "notes": "Проверка наличия контента для генерации"
+    },
+    {
+      "parameters": {},
+      "id": "no-op-end",
+      "name": "No Content - End",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        660,
+        400
+      ],
+      "notes": "Завершение если нет контента для обработки"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Content Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Content Plan": {
+      "main": [
+        [
+          {
+            "node": "Check Spots Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Spots Limit": {
+      "main": [
+        [
+          {
+            "node": "Set Normal Mode",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Waitlist Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Normal Mode": {
+      "main": [
+        [
+          {
+            "node": "Merge Modes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Waitlist Mode": {
+      "main": [
+        [
+          {
+            "node": "Merge Modes",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Modes": {
+      "main": [
+        [
+          {
+            "node": "AI Content Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Content Generator",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Content Generator": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Response": {
+      "main": [
+        [
+          {
+            "node": "Update Content Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Content Plan": {
+      "main": [
+        [
+          {
+            "node": "Send to Blotato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Blotato": {
+      "main": [
+        [
+          {
+            "node": "Update Status to Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Log Error to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "error-trigger"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "content-factory",
+      "id": "tag-content-factory"
+    },
+    {
+      "name": "cyber-jump",
+      "id": "tag-cyber-jump"
+    },
+    {
+      "name": "automation",
+      "id": "tag-automation"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2024-12-23T10:00:00.000Z",
+  "versionId": "v1.0.0",
+  "meta": {
+    "templateId": "cyber_jump_content_factory_v1",
+    "instanceId": "YOUR_INSTANCE_ID"
+  }
+}
